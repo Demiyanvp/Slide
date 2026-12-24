@@ -1,6 +1,7 @@
 package app.slide.board;
 
 import android.Manifest;
+import android.graphics.Color;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -14,6 +15,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -21,6 +23,8 @@ import android.widget.Toast;
 
 public final class MainActivity extends Activity {
     private TextView codeView;
+    private ImageView qrView;
+    private String shownQr = "";
     private TextView accView;
     private TextView statusView;
     private TextView lanView;
@@ -64,6 +68,16 @@ public final class MainActivity extends Activity {
         codeView = Ui.text(this, "", 40, Ui.BLUE, true);
         codeView.setLetterSpacing(0.12f);
         codeCard.addView(codeView);
+        qrView = new ImageView(this);
+        qrView.setBackgroundColor(Color.WHITE);
+        qrView.setPadding(Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 10));
+        qrView.setContentDescription("QR-код для пульта");
+        LinearLayout.LayoutParams qrLp = new LinearLayout.LayoutParams(Ui.dp(this, 230), Ui.dp(this, 230));
+        qrLp.gravity = Gravity.CENTER_HORIZONTAL;
+        qrLp.topMargin = Ui.dp(this, 12);
+        qrView.setLayoutParams(qrLp);
+        codeCard.addView(qrView);
+        codeCard.addView(Ui.text(this, "Отсканируйте QR в приложении «Слайд Пульт» или введите код вручную.", 13, Ui.MUTED, false));
         codeCard.addView(Ui.secondary(this, "Новый код", v -> {
             stopBoardService();
             Prefs.setCode(this, Relay.newCode());
@@ -151,8 +165,26 @@ public final class MainActivity extends Activity {
         super.onPause();
     }
 
+    /** Текст QR-кода: код и, если есть сеть, адрес доски в локальной сети. */
+    private String pairingText() {
+        String lan = LocalServer.firstAddress();
+        return "slide:" + Prefs.code(this) + (lan != null ? ";lan=" + lan : "");
+    }
+
+    private void updateQr() {
+        String text = pairingText();
+        if (text.equals(shownQr)) return;
+        shownQr = text;
+        try {
+            qrView.setImageBitmap(Qr.make(text, 512));
+        } catch (Exception e) {
+            qrView.setImageBitmap(null);
+        }
+    }
+
     private void refresh() {
         codeView.setText(Relay.display(Prefs.code(this)));
+        updateQr();
 
         boolean acc = SlideAccessibilityService.instance != null;
         accView.setText(acc

@@ -67,6 +67,33 @@ final class LocalServer {
     }
 
     /** Адреса доски для пульта, например "192.168.43.20:8765". */
+    /**
+     * Основной адрес для QR-кода: IP:порт локальной сети (Wi-Fi, точка доступа или Ethernet).
+     * Возвращает null, если сети нет.
+     */
+    static String firstAddress() {
+        String preferred = null;
+        String fallback = null;
+        try {
+            for (NetworkInterface ni : Collections.list(NetworkInterface.getNetworkInterfaces())) {
+                if (!ni.isUp() || ni.isLoopback()) continue;
+                String name = ni.getName();
+                // Мобильный интернет (rmnet, ccmni) для пульта в той же сети не подходит.
+                if (name.startsWith("rmnet") || name.startsWith("ccmni") || name.startsWith("tun")) continue;
+                boolean local = name.startsWith("wlan") || name.startsWith("ap") || name.startsWith("swlan")
+                        || name.startsWith("eth") || name.startsWith("rndis") || name.startsWith("usb");
+                for (InetAddress a : Collections.list(ni.getInetAddresses())) {
+                    if (!(a instanceof Inet4Address) || a.isLoopbackAddress()) continue;
+                    String addr = a.getHostAddress() + ":" + PORT;
+                    if (local && preferred == null) preferred = addr;
+                    if (fallback == null) fallback = addr;
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return preferred != null ? preferred : fallback;
+    }
+
     static String addresses() {
         StringBuilder sb = new StringBuilder();
         try {

@@ -71,7 +71,7 @@ build_app() {
     --version-code "$VERSION_CODE" --version-name "$VERSION_NAME"
 
   echo "== $apk: компиляция Java"
-  find "$src/src" -name '*.java' > "$work/sources.txt"
+  find "$src/src" "$ROOT/android/third_party/zxing/src" -name '*.java' > "$work/sources.txt"
   javac -source 8 -target 8 -encoding UTF-8 -Xlint:-options \
     -classpath "$ANDROID_JAR" -d "$work/classes" @"$work/sources.txt"
   find "$work/classes" -name '*.class' > "$work/classes.txt"

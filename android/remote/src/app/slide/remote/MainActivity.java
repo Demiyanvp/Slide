@@ -31,6 +31,8 @@ public final class MainActivity extends Activity {
     private Button lanBtn;
     private String selectedTransport = "relay";
 
+    private static final int REQ_SCAN = 1;
+
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final Runnable tick = new Runnable() {
         @Override
@@ -62,9 +64,11 @@ public final class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         pairPanel.addView(Ui.text(this, "СЛАЙД · ПУЛЬТ", 12, Ui.MUTED, true));
         pairPanel.addView(Ui.text(this, "Подключиться к доске", 28, Ui.TEXT, true));
-        pairPanel.addView(Ui.text(this, "Введите код, который показан на экране доски", 16, Ui.MUTED, false));
+        pairPanel.addView(Ui.text(this, "Наведите камеру на QR-код на доске или введите код с экрана", 16, Ui.MUTED, false));
 
         LinearLayout codeCard = Ui.card(this);
+        codeCard.addView(Ui.primary(this, "Сканировать QR-код", v -> startScan()));
+        codeCard.addView(Ui.text(this, "или введите код вручную", 14, Ui.MUTED, false));
         codeField = Ui.field(this, "ABCD-EFGH");
         codeField.setGravity(Gravity.CENTER);
         codeField.setTextSize(28);
@@ -121,6 +125,17 @@ public final class MainActivity extends Activity {
         row.addView(Ui.arrow(this, "→", Ui.YELLOW, Ui.press(() -> RemoteService.send("cmd:next"))));
         remotePanel.addView(row);
 
+        TextView switchLink = Ui.text(this, "Переключить связь: интернет / сеть", 15, Ui.MUTED, false);
+        switchLink.setGravity(Gravity.CENTER);
+        switchLink.setPadding(0, Ui.dp(this, 14), 0, 0);
+        switchLink.setOnClickListener(v -> {
+            String next = "lan".equals(Prefs.transport(this)) ? "relay" : "lan";
+            Prefs.setTransport(this, next);
+            startRemoteService();
+            refresh();
+        });
+        remotePanel.addView(switchLink);
+
         TextView change = Ui.text(this, "Сменить код", 15, Ui.MUTED, false);
         change.setGravity(Gravity.CENTER);
         change.setPadding(0, Ui.dp(this, 14), 0, 0);
@@ -149,6 +164,34 @@ public final class MainActivity extends Activity {
     protected void onPause() {
         ui.removeCallbacks(tick);
         super.onPause();
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQ_SCAN || resultCode != RESULT_OK || data == null) return;
+        Pairing p = Pairing.parse(data.getStringExtra(ScanActivity.EXTRA_TEXT));
+        if (p == null) {
+            pairError.setText("Это не QR-код Слайда. Наведите камеру на QR-код на доске.");
+            return;
+        }
+        // Если доска передала адрес своей сети, подключаемся по сети; иначе через интернет.
+        String transport = p.lan != null ? "lan" : "relay";
+        if (p.lan != null) {
+            Prefs.setLanAddress(this, p.lan);
+            lanField.setText(p.lan);
+        }
+        selectTransport(transport);
+        pairError.setText("");
+        Prefs.setTransport(this, transport);
+        Prefs.setCode(this, p.code);
+        codeField.setText("");
+        startRemoteService();
+        showPanel();
+    }
+
+    private void startScan() {
+        startActivityForResult(new Intent(this, ScanActivity.class), REQ_SCAN);
     }
 
     @Override
