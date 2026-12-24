@@ -1,0 +1,76 @@
+name: Release Slide
+
+on:
+  push:
+    tags:
+      - "v*"
+    branches:
+      - "arena/**"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Тег релиза, например v1.0.0"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install production dependencies
+        run: npm ci --omit=dev
+
+      - name: Work out release tag
+        id: tag
+        shell: bash
+        run: |
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          elif [ -n "${INPUT_TAG}" ]; then
+            echo "tag=${INPUT_TAG}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=" >> "$GITHUB_OUTPUT"
+          fi
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+
+      - name: Build archive
+        shell: bash
+        run: |
+          name="Slide-${{ steps.tag.outputs.tag || 'build' }}"
+          mkdir -p dist/"$name"
+          cp -r server.js package.json package-lock.json slides.json README.md public node_modules dist/"$name"/
+          (cd dist && zip -qr "$name.zip" "$name")
+          echo "ARCHIVE=dist/$name.zip" >> "$GITHUB_ENV"
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: slide-build-${{ github.run_number }}
+          path: ${{ env.ARCHIVE }}
+          retention-days: 14
+
+      - name: Attach archive to release
+        if: steps.tag.outputs.tag != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --verify-tag --title "Слайд $TAG" \
+              --notes "Слайд ${TAG}: доска и пульт на телефоне по QR-коду. Распакуйте архив, выполните npm start и откройте /board на доске. Подробности в README."
+          fi
+          gh release upload "$TAG" "$ARCHIVE" --clobber
