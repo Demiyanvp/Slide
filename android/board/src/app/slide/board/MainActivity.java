@@ -25,7 +25,8 @@ public final class MainActivity extends Activity {
     private TextView codeView;
     private ImageView qrView;
     private TextView qrHint;
-    private String shownQr = "";
+    private ImageView lanQrView;
+    private TextView lanQrHint;
     private TextView accView;
     private TextView statusView;
     private TextView lanView;
@@ -78,7 +79,7 @@ public final class MainActivity extends Activity {
         qrLp.topMargin = Ui.dp(this, 12);
         qrView.setLayoutParams(qrLp);
         codeCard.addView(qrView);
-        qrHint = Ui.text(this, "", 13, Ui.MUTED, false);
+        qrHint = Ui.text(this, "Отсканируйте QR в приложении «Слайд Пульт» или введите код вручную.", 13, Ui.MUTED, false);
         codeCard.addView(qrHint);
         codeCard.addView(Ui.secondary(this, "Новый код", v -> {
             stopBoardService();
@@ -114,6 +115,17 @@ public final class MainActivity extends Activity {
         lanCard.addView(Ui.text(this, "Локальная сеть (без интернета)", 15, Ui.MUTED, false));
         lanView = Ui.text(this, "", 15, Ui.TEXT, false);
         lanCard.addView(lanView);
+        lanQrView = new ImageView(this);
+        lanQrView.setBackgroundColor(Color.WHITE);
+        lanQrView.setPadding(Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 10));
+        lanQrView.setContentDescription("QR-код локальной сети для пульта");
+        LinearLayout.LayoutParams lanLp = new LinearLayout.LayoutParams(Ui.dp(this, 230), Ui.dp(this, 230));
+        lanLp.gravity = Gravity.CENTER_HORIZONTAL;
+        lanLp.topMargin = Ui.dp(this, 12);
+        lanQrView.setLayoutParams(lanLp);
+        lanCard.addView(lanQrView);
+        lanQrHint = Ui.text(this, "Отсканируйте этот QR в «Слайд Пульт»: адрес, порт и код уже внутри.", 13, Ui.MUTED, false);
+        lanCard.addView(lanQrHint);
         lanCard.addView(Ui.text(this, "Пульт в той же Wi-Fi сети (или на точке доступа этого телефона) вводит один из этих адресов и код выше.", 13, Ui.MUTED, false));
         root.addView(lanCard);
 
@@ -168,27 +180,32 @@ public final class MainActivity extends Activity {
     }
 
     /**
-     * QR-код показывается только когда у доски есть адрес в локальной сети (точка доступа или Wi-Fi).
-     * В нём код, адрес и порт, чтобы пульт подключился без ввода и без интернета.
-     * Без сети QR скрыт, код остаётся текстом для ручного ввода.
+     * Без сети: вверху QR только с кодом, для подключения через интернет.
+     * С сетью (точка доступа или Wi-Fi): верхний QR скрыт, а в карточке «Локальная сеть»
+     * появляется общий QR с кодом, адресом и портом.
      */
     private void updateQr() {
         String lan = LocalServer.firstAddress();
-        if (lan == null) {
-            qrView.setVisibility(View.GONE);
-            qrHint.setText("Включите точку доступа или подключите Wi-Fi: тогда здесь появится QR-код для пульта без интернета. Код можно ввести вручную.");
-            shownQr = "";
-            return;
+        boolean net = lan != null;
+        qrView.setVisibility(net ? View.GONE : View.VISIBLE);
+        qrHint.setVisibility(net ? View.GONE : View.VISIBLE);
+        lanQrView.setVisibility(net ? View.VISIBLE : View.GONE);
+        lanQrHint.setVisibility(net ? View.VISIBLE : View.GONE);
+        if (net) {
+            paint(lanQrView, "slide:" + Prefs.code(this) + ";lan=" + lan);
+        } else {
+            paint(qrView, "slide:" + Prefs.code(this));
         }
-        qrView.setVisibility(View.VISIBLE);
-        qrHint.setText("Отсканируйте QR в приложении «Слайд Пульт». Код можно ввести и вручную.");
-        String text = "slide:" + Prefs.code(this) + ";lan=" + lan;
-        if (text.equals(shownQr)) return;
-        shownQr = text;
+    }
+
+    /** Рисует QR, только если его текст изменился. */
+    private void paint(ImageView view, String text) {
+        if (text.equals(view.getTag())) return;
+        view.setTag(text);
         try {
-            qrView.setImageBitmap(Qr.make(text, 512));
+            view.setImageBitmap(Qr.make(text, 512));
         } catch (Exception e) {
-            qrView.setImageBitmap(null);
+            view.setImageBitmap(null);
         }
     }
 
