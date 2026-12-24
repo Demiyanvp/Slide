@@ -24,6 +24,7 @@ import android.widget.Toast;
 public final class MainActivity extends Activity {
     private TextView codeView;
     private ImageView qrView;
+    private TextView qrHint;
     private String shownQr = "";
     private TextView accView;
     private TextView statusView;
@@ -77,7 +78,8 @@ public final class MainActivity extends Activity {
         qrLp.topMargin = Ui.dp(this, 12);
         qrView.setLayoutParams(qrLp);
         codeCard.addView(qrView);
-        codeCard.addView(Ui.text(this, "Отсканируйте QR в приложении «Слайд Пульт» или введите код вручную.", 13, Ui.MUTED, false));
+        qrHint = Ui.text(this, "", 13, Ui.MUTED, false);
+        codeCard.addView(qrHint);
         codeCard.addView(Ui.secondary(this, "Новый код", v -> {
             stopBoardService();
             Prefs.setCode(this, Relay.newCode());
@@ -165,14 +167,22 @@ public final class MainActivity extends Activity {
         super.onPause();
     }
 
-    /** Текст QR-кода: код и, если есть сеть, адрес доски в локальной сети. */
-    private String pairingText() {
-        String lan = LocalServer.firstAddress();
-        return "slide:" + Prefs.code(this) + (lan != null ? ";lan=" + lan : "");
-    }
-
+    /**
+     * QR-код показывается только когда у доски есть адрес в локальной сети (точка доступа или Wi-Fi).
+     * В нём код, адрес и порт, чтобы пульт подключился без ввода и без интернета.
+     * Без сети QR скрыт, код остаётся текстом для ручного ввода.
+     */
     private void updateQr() {
-        String text = pairingText();
+        String lan = LocalServer.firstAddress();
+        if (lan == null) {
+            qrView.setVisibility(View.GONE);
+            qrHint.setText("Включите точку доступа или подключите Wi-Fi: тогда здесь появится QR-код для пульта без интернета. Код можно ввести вручную.");
+            shownQr = "";
+            return;
+        }
+        qrView.setVisibility(View.VISIBLE);
+        qrHint.setText("Отсканируйте QR в приложении «Слайд Пульт». Код можно ввести и вручную.");
+        String text = "slide:" + Prefs.code(this) + ";lan=" + lan;
         if (text.equals(shownQr)) return;
         shownQr = text;
         try {
