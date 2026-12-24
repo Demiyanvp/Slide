@@ -111,7 +111,7 @@ public final class MainActivity extends Activity {
 
         setContentView(scroll);
         showPanel();
-        if (!Prefs.code(this).isEmpty()) startRemoteService();
+        if (Relay.isValid(Prefs.code(this))) startRemoteService();
     }
 
     @Override

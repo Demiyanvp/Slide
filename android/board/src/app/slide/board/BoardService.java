@@ -42,12 +42,13 @@ public final class BoardService extends Service implements Relay.Listener {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        // Сначала обязательно переходим в режим переднего плана, иначе Android выдаст ошибку.
+        startInForeground();
         String code = Prefs.code(this);
         if (!Relay.isValid(code)) {
             stopSelf();
             return START_NOT_STICKY;
         }
-        startInForeground();
         if (wake == null) {
             PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
             wake = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "slide:board");
