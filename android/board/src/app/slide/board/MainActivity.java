@@ -27,6 +27,8 @@ public final class MainActivity extends Activity {
     private TextView qrHint;
     private ImageView lanQrView;
     private TextView lanQrHint;
+    private Button lanQrButton;
+    private boolean lanQrShown;
     private TextView accView;
     private TextView statusView;
     private TextView lanView;
@@ -123,8 +125,13 @@ public final class MainActivity extends Activity {
         lanLp.gravity = Gravity.CENTER_HORIZONTAL;
         lanLp.topMargin = Ui.dp(this, 12);
         lanQrView.setLayoutParams(lanLp);
+        lanQrButton = Ui.secondary(this, "Показать QR для локальной сети", v -> {
+            lanQrShown = !lanQrShown;
+            updateQr();
+        });
+        lanCard.addView(lanQrButton);
         lanCard.addView(lanQrView);
-        lanQrHint = Ui.text(this, "Отсканируйте этот QR в «Слайд Пульт»: адрес, порт и код уже внутри.", 13, Ui.MUTED, false);
+        lanQrHint = Ui.text(this, "", 13, Ui.MUTED, false);
         lanCard.addView(lanQrHint);
         lanCard.addView(Ui.text(this, "Пульт в той же Wi-Fi сети (или на точке доступа этого телефона) вводит один из этих адресов и код выше.", 13, Ui.MUTED, false));
         root.addView(lanCard);
@@ -180,22 +187,27 @@ public final class MainActivity extends Activity {
     }
 
     /**
-     * Без сети: вверху QR только с кодом, для подключения через интернет.
-     * С сетью (точка доступа или Wi-Fi): верхний QR скрыт, а в карточке «Локальная сеть»
-     * появляется общий QR с кодом, адресом и портом.
+     * Верхний QR всегда содержит только код: пульт подключается через интернет.
+     * QR для локальной сети (код, адрес и порт) показывается и прячется кнопкой в карточке «Локальная сеть».
      */
     private void updateQr() {
+        paint(qrView, "slide:" + Prefs.code(this));
+
         String lan = LocalServer.firstAddress();
-        boolean net = lan != null;
-        qrView.setVisibility(net ? View.GONE : View.VISIBLE);
-        qrHint.setVisibility(net ? View.GONE : View.VISIBLE);
-        lanQrView.setVisibility(net ? View.VISIBLE : View.GONE);
-        lanQrHint.setVisibility(net ? View.VISIBLE : View.GONE);
-        if (net) {
-            paint(lanQrView, "slide:" + Prefs.code(this) + ";lan=" + lan);
-        } else {
-            paint(qrView, "slide:" + Prefs.code(this));
+        lanQrButton.setText(lanQrShown ? "Спрятать QR для локальной сети" : "Показать QR для локальной сети");
+        lanQrHint.setVisibility(lanQrShown ? View.VISIBLE : View.GONE);
+        if (!lanQrShown) {
+            lanQrView.setVisibility(View.GONE);
+            return;
         }
+        if (lan == null) {
+            lanQrView.setVisibility(View.GONE);
+            lanQrHint.setText("Локальной сети нет: включите точку доступа или Wi-Fi.");
+            return;
+        }
+        lanQrView.setVisibility(View.VISIBLE);
+        lanQrHint.setText("Отсканируйте в «Слайд Пульт»: адрес, порт и код уже внутри.");
+        paint(lanQrView, "slide:" + Prefs.code(this) + ";lan=" + lan);
     }
 
     /** Рисует QR, только если его текст изменился. */
