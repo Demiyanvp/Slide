@@ -8,23 +8,11 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="${OUT:-$ROOT/android/out}"
 mkdir -p "$OUT"
 
-# Весь вывод пишем в лог. При ошибке последние строки выводим аннотациями,
-# чтобы причину было видно в интерфейсе GitHub Actions.
-LOG="$OUT/build.log"
-exec > >(tee "$LOG") 2>&1
-on_error() {
-  local rc=$?
-  tail -n 30 "$LOG" | while IFS= read -r line; do echo "::error::${line}"; done
-  exit "$rc"
-}
-trap on_error ERR
-
 SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
 echo "SDK: ${SDK:-<не задан>}"
 [ -n "$SDK" ] || { echo "Нужна переменная ANDROID_HOME" >&2; exit 1; }
-ls "$SDK" || true
-ls "$SDK/platforms" || true
-ls "$SDK/build-tools" || true
+echo "platforms: $(ls "$SDK/platforms" 2>&1 | tr '\n' ' ')"
+echo "build-tools: $(ls "$SDK/build-tools" 2>&1 | tr '\n' ' ')"
 
 PLATFORM="$(ls -d "$SDK"/platforms/android-* | sort -V | tail -1)"
 ANDROID_JAR="$PLATFORM/android.jar"

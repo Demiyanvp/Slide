@@ -58,7 +58,16 @@ jobs:
           VERSION_NAME: ${{ steps.tag.outputs.tag }}
           SLIDE_KEYSTORE_B64: ${{ secrets.SLIDE_KEYSTORE_B64 }}
           SLIDE_KEYSTORE_PASS: ${{ secrets.SLIDE_KEYSTORE_PASS }}
-        run: bash android/build.sh
+        run: |
+          set +e
+          bash android/build.sh > build-output.txt 2>&1
+          rc=$?
+          if [ "$rc" -ne 0 ]; then
+            # Вывод сборки в аннотациях, чтобы причину было видно без скачивания логов.
+            tail -n 60 build-output.txt | while IFS= read -r line; do echo "::error::${line}"; done
+            exit "$rc"
+          fi
+          cat build-output.txt
 
       - name: Publish release assets
         shell: bash
