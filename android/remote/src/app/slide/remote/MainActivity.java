@@ -4,7 +4,6 @@ import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
-import android.graphics.Color;
 import android.graphics.Typeface;
 import android.os.Build;
 import android.os.Bundle;
@@ -12,14 +11,11 @@ import android.os.Handler;
 import android.os.Looper;
 import android.view.Gravity;
 import android.view.KeyEvent;
-import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
-import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 
 public final class MainActivity extends Activity {
@@ -50,66 +46,72 @@ public final class MainActivity extends Activity {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
         }
 
-        ScrollView scroll = new ScrollView(this);
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setGravity(Gravity.CENTER_HORIZONTAL);
-        int p = dp(16);
-        root.setPadding(p, p, p, p);
-        scroll.addView(root);
+        int pad = Ui.dp(this, 20);
+        LinearLayout root = Ui.column(this);
+        root.setBackgroundColor(Ui.BG);
+        root.setPadding(pad, pad + Ui.dp(this, 8), pad, pad);
 
-        // Экран ввода кода
-        pairPanel = new LinearLayout(this);
-        pairPanel.setOrientation(LinearLayout.VERTICAL);
-        pairPanel.addView(text("Слайд · Пульт", 26, true));
-        pairPanel.addView(text("Введите код, который показан на доске", 16, false));
-        codeField = new EditText(this);
-        codeField.setSingleLine(true);
-        codeField.setHint("ABCD-EFGH");
+        // ---- Подключение ----
+        pairPanel = Ui.column(this);
+        pairPanel.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        pairPanel.addView(Ui.text(this, "СЛАЙД · ПУЛЬТ", 12, Ui.MUTED, true));
+        pairPanel.addView(Ui.text(this, "Подключиться к доске", 28, Ui.TEXT, true));
+        pairPanel.addView(Ui.text(this, "Введите код, который показан на экране доски", 16, Ui.MUTED, false));
+
+        LinearLayout codeCard = Ui.card(this);
+        codeField = Ui.field(this, "ABCD-EFGH");
         codeField.setGravity(Gravity.CENTER);
-        codeField.setTextSize(24);
-        pairPanel.addView(codeField);
-        pairError = text("", 14, false);
-        pairError.setTextColor(Color.parseColor("#B91C1C"));
-        pairPanel.addView(pairError);
-        pairPanel.addView(button("Подключить", v -> connect()));
+        codeField.setTextSize(28);
+        codeField.setTypeface(Typeface.DEFAULT_BOLD);
+        codeField.setLetterSpacing(0.12f);
+        codeCard.addView(codeField);
+        pairError = Ui.text(this, "", 14, Ui.RED, false);
+        pairError.setGravity(Gravity.CENTER);
+        codeCard.addView(pairError);
+        codeCard.addView(Ui.primary(this, "Подключить", v -> connect()));
+        pairPanel.addView(codeCard);
         root.addView(pairPanel);
 
-        // Экран пульта
-        remotePanel = new LinearLayout(this);
-        remotePanel.setOrientation(LinearLayout.VERTICAL);
+        // ---- Пульт ----
+        remotePanel = Ui.column(this);
         remotePanel.setVisibility(View.GONE);
-        counterView = text("— / —", 30, true);
+        remotePanel.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        LinearLayout top = Ui.column(this);
+        top.setGravity(Gravity.CENTER_HORIZONTAL);
+        top.addView(Ui.text(this, "СЛАЙД", 12, Ui.MUTED, true));
+        counterView = Ui.text(this, "—", 44, Ui.TEXT, true);
         counterView.setGravity(Gravity.CENTER);
-        remotePanel.addView(counterView);
-        connView = text("", 15, false);
+        top.addView(counterView);
+        connView = Ui.text(this, "", 14, Ui.MUTED, false);
         connView.setGravity(Gravity.CENTER);
-        remotePanel.addView(connView);
+        top.addView(connView);
+        remotePanel.addView(top);
 
-        LinearLayout pad = new LinearLayout(this);
-        pad.setOrientation(LinearLayout.HORIZONTAL);
-        Button prev = arrow("←", "#38BDF8");
-        Button next = arrow("→", "#FACC15");
-        prev.setOnTouchListener((v, e) -> {
-            if (e.getActionMasked() == MotionEvent.ACTION_DOWN) RemoteService.send("cmd:prev");
-            return true;
-        });
-        next.setOnTouchListener((v, e) -> {
-            if (e.getActionMasked() == MotionEvent.ACTION_DOWN) RemoteService.send("cmd:next");
-            return true;
-        });
-        pad.addView(prev);
-        pad.addView(next);
-        remotePanel.addView(pad);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+        rowLp.topMargin = Ui.dp(this, 16);
+        row.setLayoutParams(rowLp);
+        row.addView(Ui.arrow(this, "←", Ui.BLUE, Ui.press(() -> RemoteService.send("cmd:prev"))));
+        row.addView(Ui.arrow(this, "→", Ui.YELLOW, Ui.press(() -> RemoteService.send("cmd:next"))));
+        remotePanel.addView(row);
 
-        remotePanel.addView(button("Сменить код", v -> {
+        TextView change = Ui.text(this, "Сменить код", 15, Ui.MUTED, false);
+        change.setGravity(Gravity.CENTER);
+        change.setPadding(0, Ui.dp(this, 14), 0, 0);
+        change.setOnClickListener(v -> {
             stopRemoteService();
             Prefs.setCode(this, "");
             showPanel();
-        }));
+        });
+        remotePanel.addView(change);
         root.addView(remotePanel);
 
-        setContentView(scroll);
+        setContentView(root);
         showPanel();
         if (Relay.isValid(Prefs.code(this))) startRemoteService();
     }
@@ -167,29 +169,33 @@ public final class MainActivity extends Activity {
         if (remotePanel.getVisibility() != View.VISIBLE) return;
         boolean hasState = RemoteService.stateAt != 0;
         if (!hasState) {
-            counterView.setText("— / —");
+            counterView.setText("—");
         } else if (RemoteService.total > 0) {
-            counterView.setText("Слайд " + (RemoteService.index + 1) + " из " + RemoteService.total);
+            counterView.setText((RemoteService.index + 1) + " из " + RemoteService.total);
         } else {
             counterView.setText("Слайд " + (RemoteService.index + 1));
         }
 
         String conn;
-        boolean ok = false;
+        int color;
         if (!RemoteService.running) {
             conn = "Связь остановлена";
+            color = Ui.MUTED;
         } else if (!RemoteService.relayOk) {
-            conn = "Нет связи с сервисом (проверьте интернет)";
+            conn = "Нет связи с сервисом";
+            color = Ui.RED;
         } else if (!hasState) {
             conn = "Ждём ответ доски…";
+            color = Ui.AMBER;
         } else if (System.currentTimeMillis() - RemoteService.stateAt < 45000) {
-            conn = "Доска на связи";
-            ok = true;
+            conn = "● Доска на связи";
+            color = Ui.GREEN;
         } else {
             conn = "Доска не отвечает";
+            color = Ui.RED;
         }
         connView.setText(conn);
-        connView.setTextColor(ok ? Color.parseColor("#15803D") : Color.parseColor("#B45309"));
+        Ui.pill(connView, color);
     }
 
     private void startRemoteService() {
@@ -200,43 +206,5 @@ public final class MainActivity extends Activity {
 
     private void stopRemoteService() {
         stopService(new Intent(this, RemoteService.class));
-    }
-
-    private TextView text(String s, int sp, boolean bold) {
-        TextView t = new TextView(this);
-        t.setText(s);
-        t.setTextSize(sp);
-        t.setPadding(0, dp(8), 0, dp(4));
-        if (bold) t.setTypeface(t.getTypeface(), Typeface.BOLD);
-        return t;
-    }
-
-    private Button button(String label, View.OnClickListener listener) {
-        Button b = new Button(this);
-        b.setText(label);
-        b.setAllCaps(false);
-        b.setOnClickListener(listener);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = dp(8);
-        b.setLayoutParams(lp);
-        return b;
-    }
-
-    private Button arrow(String label, String color) {
-        Button b = new Button(this);
-        b.setText(label);
-        b.setAllCaps(false);
-        b.setTextSize(72);
-        b.setTextColor(Color.parseColor("#0F172A"));
-        b.setTypeface(b.getTypeface(), Typeface.BOLD);
-        b.setBackgroundColor(Color.parseColor(color));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(360), 1f);
-        lp.setMargins(dp(4), dp(12), dp(4), dp(12));
-        b.setLayoutParams(lp);
-        return b;
-    }
-
-    private int dp(int v) {
-        return (int) (v * getResources().getDisplayMetrics().density + 0.5f);
     }
 }

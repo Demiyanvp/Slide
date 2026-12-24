@@ -4,7 +4,6 @@ import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
-import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -48,63 +47,84 @@ public final class MainActivity extends Activity {
         }
         if (!Relay.isValid(Prefs.code(this))) Prefs.setCode(this, Relay.newCode());
 
+        int pad = Ui.dp(this, 20);
         ScrollView scroll = new ScrollView(this);
-        LinearLayout root = column();
+        scroll.setBackgroundColor(Ui.BG);
+        LinearLayout root = Ui.column(this);
+        root.setPadding(pad, pad + Ui.dp(this, 8), pad, pad);
         scroll.addView(root);
 
-        root.addView(text("Слайд · Доска", 26, true));
-        root.addView(text("Код для пульта (введите его на телефоне):", 15, false));
-        codeView = text("", 40, true);
-        codeView.setTextColor(Color.parseColor("#1D4ED8"));
-        root.addView(codeView);
-        root.addView(button("Новый код", v -> {
+        root.addView(Ui.text(this, "СЛАЙД · ДОСКА", 12, Ui.MUTED, true));
+        root.addView(Ui.text(this, "Управление презентацией", 26, Ui.TEXT, true));
+
+        // ---- Код для пульта ----
+        LinearLayout codeCard = Ui.card(this);
+        codeCard.addView(Ui.text(this, "Код для пульта", 15, Ui.MUTED, false));
+        codeView = Ui.text(this, "", 40, Ui.BLUE, true);
+        codeView.setLetterSpacing(0.12f);
+        codeCard.addView(codeView);
+        codeCard.addView(Ui.secondary(this, "Новый код", v -> {
             stopBoardService();
             Prefs.setCode(this, Relay.newCode());
             refresh();
         }));
+        root.addView(codeCard);
 
-        root.addView(text("1. Управление слайдами", 18, true));
-        accView = text("", 15, false);
-        root.addView(accView);
-        root.addView(button("Включить службу «Слайд» в настройках", v ->
+        // ---- Служба управления ----
+        LinearLayout accCard = Ui.card(this);
+        accCard.addView(Ui.text(this, "Управление слайдами", 15, Ui.MUTED, false));
+        accView = Ui.text(this, "", 15, Ui.MUTED, false);
+        accCard.addView(accView);
+        accCard.addView(Ui.secondary(this, "Открыть настройки службы", v ->
                 startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))));
+        root.addView(accCard);
 
-        root.addView(text("2. Связь с пультом", 18, true));
-        statusView = text("", 15, false);
-        root.addView(statusView);
-        runBtn = button("", v -> {
+        // ---- Связь ----
+        LinearLayout linkCard = Ui.card(this);
+        linkCard.addView(Ui.text(this, "Связь с пультом", 15, Ui.MUTED, false));
+        statusView = Ui.text(this, "", 15, Ui.TEXT, false);
+        linkCard.addView(statusView);
+        runBtn = Ui.primary(this, "", v -> {
             if (BoardService.running) stopBoardService();
             else startBoardService();
             refresh();
         });
-        root.addView(runBtn);
+        linkCard.addView(runBtn);
+        root.addView(linkCard);
 
-        root.addView(text("3. Слайды", 18, true));
-        counterView = text("", 15, false);
-        root.addView(counterView);
-        root.addView(button("Сбросить счётчик: сейчас открыт первый слайд", v -> {
+        // ---- Слайды ----
+        LinearLayout slideCard = Ui.card(this);
+        slideCard.addView(Ui.text(this, "Слайды", 15, Ui.MUTED, false));
+        counterView = Ui.text(this, "", 18, Ui.TEXT, false);
+        slideCard.addView(counterView);
+        slideCard.addView(Ui.secondary(this, "Сбросить счётчик на первый слайд", v -> {
             Prefs.setIndex(this, 0);
             BoardService.lastEvent = "Счётчик сброшен на первый слайд";
             refresh();
         }));
-        modeBtn = button("", v -> {
+        modeBtn = Ui.secondary(this, "", v -> {
             Prefs.setMode(this, "swipe".equals(Prefs.mode(this)) ? "tap" : "swipe");
             refresh();
         });
-        root.addView(modeBtn);
+        slideCard.addView(modeBtn);
+        root.addView(slideCard);
 
-        root.addView(text("Сервис связи", 15, true));
-        serverField = new EditText(this);
-        serverField.setSingleLine(true);
+        // ---- Сервис связи ----
+        LinearLayout srvCard = Ui.card(this);
+        srvCard.addView(Ui.text(this, "Сервис связи", 15, Ui.MUTED, false));
+        serverField = Ui.field(this, "https://ntfy.sh");
         serverField.setText(Prefs.server(this));
-        root.addView(serverField);
-        root.addView(button("Сохранить сервис связи", v -> {
+        srvCard.addView(serverField);
+        srvCard.addView(Ui.secondary(this, "Сохранить", v -> {
             Prefs.setServer(this, serverField.getText().toString());
             serverField.setText(Prefs.server(this));
             Toast.makeText(this, "Сохранено", Toast.LENGTH_SHORT).show();
         }));
+        root.addView(srvCard);
 
-        root.addView(text("Откройте презентацию на доске и оставьте её открытой: приложение листает слайды в ней, когда приходит команда с пульта. Чтобы связь не обрывалась в фоне, отключите для «Слайд» оптимизацию батареи.", 14, false));
+        TextView hint = Ui.text(this, "Откройте презентацию на доске и оставьте её открытой: приложение листает слайды в ней, когда приходит команда с пульта. Чтобы связь не обрывалась в фоне, отключите для «Слайд» оптимизацию батареи.", 14, Ui.MUTED, false);
+        hint.setLayoutParams(Ui.matchWrap(this, 4, 0));
+        root.addView(hint);
 
         setContentView(scroll);
     }
@@ -127,26 +147,40 @@ public final class MainActivity extends Activity {
 
         boolean acc = SlideAccessibilityService.instance != null;
         accView.setText(acc
-                ? "Управление слайдами: включено"
-                : "Управление слайдами выключено. Включите службу «Слайд» в настройках.");
-        accView.setTextColor(acc ? Color.parseColor("#15803D") : Color.parseColor("#B91C1C"));
+                ? "Служба включена, слайды листаются."
+                : "Служба выключена. Включите «Слайд» в настройках специальных возможностей.");
+        Ui.pill(accView, acc ? Ui.GREEN : Ui.RED);
 
-        runBtn.setText(BoardService.running ? "Остановить связь" : "Запустить связь");
+        boolean running = BoardService.running;
+        runBtn.setText(running ? "Остановить связь" : "Запустить связь");
+        runBtn.setTextColor(running ? Ui.TEXT : Ui.BG);
+        runBtn.setBackground(Ui.pressable(this, running ? Ui.SURFACE_2 : Ui.YELLOW, 16));
 
         String status;
+        int color;
         long seen = BoardService.remoteSeenAt;
-        if (!BoardService.running) status = "Связь не запущена";
-        else if (!BoardService.relayOk) status = "Нет связи с сервисом (проверьте интернет)";
-        else if (seen == 0 || System.currentTimeMillis() - seen > 40000) status = "Связь есть, пульт не подключён";
-        else status = "Пульт подключён";
+        if (!running) {
+            status = "Связь не запущена";
+            color = Ui.MUTED;
+        } else if (!BoardService.relayOk) {
+            status = "Нет связи с сервисом. Проверьте интернет.";
+            color = Ui.RED;
+        } else if (seen == 0 || System.currentTimeMillis() - seen > 40000) {
+            status = "Связь есть, пульт не подключён";
+            color = Ui.AMBER;
+        } else {
+            status = "● Пульт подключён";
+            color = Ui.GREEN;
+        }
         statusView.setText(status);
+        Ui.pill(statusView, color);
 
         counterView.setText("Номер слайда по счётчику: " + (Prefs.index(this) + 1)
                 + (BoardService.lastEvent.isEmpty() ? "" : ". " + BoardService.lastEvent));
 
         modeBtn.setText("swipe".equals(Prefs.mode(this))
-                ? "Режим жеста: свайп справа налево"
-                : "Режим жеста: нажатие у правого края");
+                ? "Жест: свайп справа налево"
+                : "Жест: нажатие у правого края");
     }
 
     private void startBoardService() {
@@ -157,38 +191,5 @@ public final class MainActivity extends Activity {
 
     private void stopBoardService() {
         stopService(new Intent(this, BoardService.class));
-    }
-
-    private LinearLayout column() {
-        LinearLayout l = new LinearLayout(this);
-        l.setOrientation(LinearLayout.VERTICAL);
-        int p = dp(16);
-        l.setPadding(p, p, p, p);
-        l.setLayoutParams(new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        return l;
-    }
-
-    private TextView text(String s, int sp, boolean bold) {
-        TextView t = new TextView(this);
-        t.setText(s);
-        t.setTextSize(sp);
-        t.setPadding(0, dp(8), 0, dp(4));
-        if (bold) t.setTypeface(t.getTypeface(), android.graphics.Typeface.BOLD);
-        return t;
-    }
-
-    private Button button(String label, View.OnClickListener listener) {
-        Button b = new Button(this);
-        b.setText(label);
-        b.setAllCaps(false);
-        b.setOnClickListener(listener);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = dp(6);
-        b.setLayoutParams(lp);
-        return b;
-    }
-
-    private int dp(int v) {
-        return (int) (v * getResources().getDisplayMetrics().density + 0.5f);
     }
 }
