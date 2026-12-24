@@ -14,7 +14,9 @@ echo "SDK: ${SDK:-<не задан>}"
 echo "platforms: $(ls "$SDK/platforms" 2>&1 | tr '\n' ' ')"
 echo "build-tools: $(ls "$SDK/build-tools" 2>&1 | tr '\n' ' ')"
 
-PLATFORM="$(ls -d "$SDK"/platforms/android-* | sort -V | tail -1)"
+# Стабильная платформа (без беты и расширений), по умолчанию Android 36.
+PLATFORM="$SDK/platforms/android-${PLATFORM_API:-36}"
+[ -f "$PLATFORM/android.jar" ] || { echo "Нет платформы $PLATFORM" >&2; exit 1; }
 ANDROID_JAR="$PLATFORM/android.jar"
 BT="$(ls -d "$SDK"/build-tools/* | sort -V | tail -1)"
 AAPT2="$BT/aapt2"
@@ -64,7 +66,7 @@ build_app() {
   "$AAPT2" compile --dir "$src/res" -o "$work/compiled/res.zip"
   "$AAPT2" link -o "$work/base.apk" -I "$ANDROID_JAR" \
     --manifest "$src/AndroidManifest.xml" \
-    -R "$work/compiled/res.zip" \
+    -R "$work/compiled/res.zip" --auto-add-overlay \
     --min-sdk-version "$MIN_SDK" --target-sdk-version "$TARGET_SDK" \
     --version-code "$VERSION_CODE" --version-name "$VERSION_NAME"
 
