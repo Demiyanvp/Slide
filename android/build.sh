@@ -30,6 +30,21 @@ echo "version: $VERSION_NAME ($VERSION_CODE)"
 rm -rf "$OUT"
 mkdir -p "$OUT"
 
+# Весь вывод пишем в лог. При ошибке последние строки выводим аннотациями,
+# чтобы причину было видно в интерфейсе GitHub Actions.
+LOG="$OUT/build.log"
+exec > >(tee "$LOG") 2>&1
+on_error() {
+  local rc=$?
+  tail -n 30 "$LOG" | while IFS= read -r line; do echo "::error::${line}"; done
+  exit "$rc"
+}
+trap on_error ERR
+
+echo "javac: $(javac -version 2>&1)"
+echo "aapt2: $("$AAPT2" version 2>&1 | head -1)"
+ls "$BT" | head -40
+
 # ---- Ключ подписи ----
 # Если в репозитории заданы секреты SLIDE_KEYSTORE_B64 и SLIDE_KEYSTORE_PASS,
 # используется постоянный ключ (обновления ставятся поверх). Иначе — временный ключ.
