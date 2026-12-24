@@ -64,7 +64,8 @@ jobs:
           rc=$?
           if [ "$rc" -ne 0 ]; then
             # Вывод сборки в аннотациях, чтобы причину было видно без скачивания логов.
-            tail -n 60 build-output.txt | while IFS= read -r line; do echo "::error::${line}"; done
+            msg="$(tail -n 60 build-output.txt | sed -e 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+            echo "::error::${msg}"
             exit "$rc"
           fi
           cat build-output.txt
