@@ -1,7 +1,7 @@
 name: Release Slide
 
-# Публикует index.html как отдельный asset релиза (без архивов).
-# Ссылка для скачивания: https://github.com/<owner>/<repo>/releases/latest/download/index.html
+# Собирает APK (доска и пульт) и публикует в релизе отдельными файлами:
+# SlideBoard.apk, SlideRemote.apk и index.html. Архивы не создаются.
 on:
   push:
     tags:
@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Тег релиза, например v1.1.0"
+        description: "Тег релиза, например v1.2.0"
         required: true
         type: string
 
@@ -22,6 +22,14 @@ jobs:
     steps:
       - name: Check out code
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
 
       - name: Work out release tag
         id: tag
@@ -39,12 +47,20 @@ jobs:
         shell: bash
         run: |
           test -f index.html
-          if grep -E '(src|href)="https?://' index.html | grep -v 'github.com/Demiyanvp/Slide/releases' ; then
+          if grep -E '(src|href)="https?://' index.html | grep -v 'github.com/Demiyanvp/Slide/releases'; then
             echo "index.html загружает внешние ресурсы" >&2
             exit 1
           fi
 
-      - name: Publish index.html to the release
+      - name: Build APKs
+        shell: bash
+        env:
+          VERSION_NAME: ${{ steps.tag.outputs.tag }}
+          SLIDE_KEYSTORE_B64: ${{ secrets.SLIDE_KEYSTORE_B64 }}
+          SLIDE_KEYSTORE_PASS: ${{ secrets.SLIDE_KEYSTORE_PASS }}
+        run: bash android/build.sh
+
+      - name: Publish release assets
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -52,11 +68,13 @@ jobs:
         run: |
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" --verify-tag --latest --title "Слайд $TAG" \
-              --notes "Слайд ${TAG}: автономный файл index.html.
+              --notes "Слайд ${TAG}.
 
-          Скачать: https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/index.html
+          Файлы для установки:
+          - SlideBoard.apk: приложение для доски (Android). Установите, введите код, включите службу «Слайд» в специальных возможностях и откройте презентацию.
+          - SlideRemote.apk: пульт (телефон Android). Введите код с доски.
+          - index.html: веб-версия доски и пульта, открывается в браузере без установки.
 
-          Откройте файл в браузере на доске (режим «Я доска») и на телефоне (режим «Я пульт»). Телефон вводит код, который показан на доске."
+          Ссылка на index.html: https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/index.html"
           fi
-          cp index.html "$RUNNER_TEMP/index.html"
-          gh release upload "$TAG" "$RUNNER_TEMP/index.html" --clobber
+          gh release upload "$TAG" index.html android/out/SlideBoard.apk android/out/SlideRemote.apk --clobber
