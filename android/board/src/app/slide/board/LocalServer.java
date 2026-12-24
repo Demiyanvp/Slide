@@ -66,48 +66,38 @@ final class LocalServer {
         server = null;
     }
 
-    /** Адреса доски для пульта, например "192.168.43.20:8765". */
-    /**
-     * Основной адрес для QR-кода: IP:порт локальной сети (Wi-Fi, точка доступа или Ethernet).
-     * Возвращает null, если сети нет.
-     */
-    static String firstAddress() {
-        String preferred = null;
-        String fallback = null;
+    /** Адреса доски в локальной сети: IP:порт только у интерфейсов Wi-Fi, точки доступа, USB и Ethernet. */
+    static java.util.List<String> localAddresses() {
+        java.util.List<String> out = new java.util.ArrayList<>();
         try {
             for (NetworkInterface ni : Collections.list(NetworkInterface.getNetworkInterfaces())) {
-                if (!ni.isUp() || ni.isLoopback()) continue;
-                String name = ni.getName();
-                // Мобильный интернет (rmnet, ccmni) для пульта в той же сети не подходит.
-                if (name.startsWith("rmnet") || name.startsWith("ccmni") || name.startsWith("tun")) continue;
-                boolean local = name.startsWith("wlan") || name.startsWith("ap") || name.startsWith("swlan")
-                        || name.startsWith("eth") || name.startsWith("rndis") || name.startsWith("usb");
+                if (!ni.isUp() || ni.isLoopback() || !isLocalInterface(ni.getName())) continue;
                 for (InetAddress a : Collections.list(ni.getInetAddresses())) {
-                    if (!(a instanceof Inet4Address) || a.isLoopbackAddress()) continue;
-                    String addr = a.getHostAddress() + ":" + PORT;
-                    if (local && preferred == null) preferred = addr;
-                    if (fallback == null) fallback = addr;
+                    if (!(a instanceof Inet4Address) || a.isLoopbackAddress() || a.isLinkLocalAddress()) continue;
+                    out.add(a.getHostAddress() + ":" + PORT);
                 }
             }
         } catch (Exception ignored) {
         }
-        return preferred != null ? preferred : fallback;
+        return out;
+    }
+
+    /** Интерфейсы Wi-Fi (wlan*), точки доступа (ap*, swlan*), Ethernet и USB-модем. Мобильный интернет не считается. */
+    private static boolean isLocalInterface(String name) {
+        return name.startsWith("wlan") || name.startsWith("ap") || name.startsWith("swlan")
+                || name.startsWith("eth") || name.startsWith("rndis") || name.startsWith("usb");
+    }
+
+    /** Основной адрес для QR-кода и для «сеть есть»; null, если локальной сети нет. */
+    static String firstAddress() {
+        java.util.List<String> all = localAddresses();
+        return all.isEmpty() ? null : all.get(0);
     }
 
     static String addresses() {
-        StringBuilder sb = new StringBuilder();
-        try {
-            for (NetworkInterface ni : Collections.list(NetworkInterface.getNetworkInterfaces())) {
-                if (!ni.isUp() || ni.isLoopback()) continue;
-                for (InetAddress a : Collections.list(ni.getInetAddresses())) {
-                    if (!(a instanceof Inet4Address) || a.isLoopbackAddress()) continue;
-                    if (sb.length() > 0) sb.append(", ");
-                    sb.append(a.getHostAddress()).append(':').append(PORT);
-                }
-            }
-        } catch (Exception ignored) {
-        }
-        return sb.length() == 0 ? "нет адреса (подключите Wi-Fi или точку доступа)" : sb.toString();
+        java.util.List<String> all = localAddresses();
+        if (all.isEmpty()) return "нет адреса (подключите Wi-Fi или точку доступа)";
+        return String.join(", ", all);
     }
 
     private void acceptLoop() {
