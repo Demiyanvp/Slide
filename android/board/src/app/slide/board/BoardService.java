@@ -11,16 +11,19 @@ import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
 
+import org.json.JSONObject;
+
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Фоновая служба доски: держит связь с пультом, даже когда приложение свёрнуто,
- * и по командам листает слайды в открытой презентации.
+ * Фоновая служба доски: принимает команды с пульта и листает слайды в открытой презентации.
+ * Команды приходят двумя путями: через интернет (сервис ntfy) и напрямую по локальной сети.
  */
 public final class BoardService extends Service implements Relay.Listener {
     static volatile boolean running;
     static volatile boolean relayOk;
+    static volatile boolean localOk;
     static volatile long remoteSeenAt;
     static volatile String lastEvent = "";
 
@@ -28,6 +31,7 @@ public final class BoardService extends Service implements Relay.Listener {
     private Relay.Subscription sub;
     private ExecutorService io;
     private PowerManager.WakeLock wake;
+    private LocalServer local;
 
     @Override
     public IBinder onBind(Intent intent) {
@@ -54,11 +58,43 @@ public final class BoardService extends Service implements Relay.Listener {
             wake = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "slide:board");
         }
         if (!wake.isHeld()) wake.acquire();
-        if (sub != null) sub.stop();
+
         running = true;
+        if (sub != null) sub.stop();
         sub = Relay.subscribe(Prefs.server(this), code, this);
+
+        startLocalServer();
         publishState();
         return START_STICKY;
+    }
+
+    private void startLocalServer() {
+        if (local == null) local = new LocalServer(this::localCommand);
+        try {
+            local.start();
+            localOk = true;
+        } catch (Exception e) {
+            localOk = false;
+            lastEvent = "Локальный сервер не запустился: порт " + LocalServer.PORT + " занят";
+        }
+    }
+
+    /** Команда из локальной сети. Возвращает состояние или null, если код неверный. */
+    private JSONObject localCommand(String code, String cmd) {
+        if (!Relay.isValid(Relay.normalize(code)) || !Relay.normalize(code).equals(Prefs.code(this))) {
+            return null;
+        }
+        remoteSeenAt = System.currentTimeMillis();
+        if ("next".equals(cmd)) step(true);
+        else if ("prev".equals(cmd)) step(false);
+        try {
+            JSONObject o = new JSONObject();
+            o.put("index", Prefs.index(this));
+            o.put("total", 0);
+            return o;
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     @Override
@@ -134,7 +170,9 @@ public final class BoardService extends Service implements Relay.Listener {
     public void onDestroy() {
         running = false;
         relayOk = false;
+        localOk = false;
         if (sub != null) sub.stop();
+        if (local != null) local.stop();
         if (wake != null && wake.isHeld()) wake.release();
         if (io != null) io.shutdownNow();
         super.onDestroy();

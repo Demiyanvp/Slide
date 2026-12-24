@@ -23,6 +23,7 @@ public final class MainActivity extends Activity {
     private TextView codeView;
     private TextView accView;
     private TextView statusView;
+    private TextView lanView;
     private TextView counterView;
     private Button runBtn;
     private Button modeBtn;
@@ -91,6 +92,14 @@ public final class MainActivity extends Activity {
         });
         linkCard.addView(runBtn);
         root.addView(linkCard);
+
+        // ---- Локальная сеть (без интернета) ----
+        LinearLayout lanCard = Ui.card(this);
+        lanCard.addView(Ui.text(this, "Локальная сеть (без интернета)", 15, Ui.MUTED, false));
+        lanView = Ui.text(this, "", 15, Ui.TEXT, false);
+        lanCard.addView(lanView);
+        lanCard.addView(Ui.text(this, "Пульт в той же Wi-Fi сети (или на точке доступа этого телефона) вводит один из этих адресов и код выше.", 13, Ui.MUTED, false));
+        root.addView(lanCard);
 
         // ---- Слайды ----
         LinearLayout slideCard = Ui.card(this);
@@ -174,6 +183,14 @@ public final class MainActivity extends Activity {
         }
         statusView.setText(status);
         Ui.pill(statusView, color);
+
+        if (!running) {
+            lanView.setText("Сервер выключен. Нажмите «Запустить связь».");
+        } else if (BoardService.localOk) {
+            lanView.setText("Адрес для пульта: " + LocalServer.addresses());
+        } else {
+            lanView.setText("Локальный сервер не запустился. " + BoardService.lastEvent);
+        }
 
         counterView.setText("Номер слайда по счётчику: " + (Prefs.index(this) + 1)
                 + (BoardService.lastEvent.isEmpty() ? "" : ". " + BoardService.lastEvent));

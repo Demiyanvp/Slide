@@ -14,6 +14,7 @@ import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -22,9 +23,13 @@ public final class MainActivity extends Activity {
     private LinearLayout pairPanel;
     private LinearLayout remotePanel;
     private EditText codeField;
+    private EditText lanField;
     private TextView pairError;
     private TextView counterView;
     private TextView connView;
+    private Button relayBtn;
+    private Button lanBtn;
+    private String selectedTransport = "relay";
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final Runnable tick = new Runnable() {
@@ -66,6 +71,22 @@ public final class MainActivity extends Activity {
         codeField.setTypeface(Typeface.DEFAULT_BOLD);
         codeField.setLetterSpacing(0.12f);
         codeCard.addView(codeField);
+
+        codeCard.addView(Ui.text(this, "Как связаться", 14, Ui.MUTED, false));
+        LinearLayout modes = new LinearLayout(this);
+        modes.setOrientation(LinearLayout.HORIZONTAL);
+        relayBtn = modeButton("Интернет");
+        lanBtn = modeButton("Локальная сеть");
+        relayBtn.setOnClickListener(v -> selectTransport("relay"));
+        lanBtn.setOnClickListener(v -> selectTransport("lan"));
+        modes.addView(relayBtn);
+        modes.addView(lanBtn);
+        codeCard.addView(modes);
+
+        lanField = Ui.field(this, "IP доски, например 192.168.43.20:8765");
+        lanField.setText(Prefs.lanAddress(this));
+        codeCard.addView(lanField);
+
         pairError = Ui.text(this, "", 14, Ui.RED, false);
         pairError.setGravity(Gravity.CENTER);
         codeCard.addView(pairError);
@@ -112,6 +133,7 @@ public final class MainActivity extends Activity {
         root.addView(remotePanel);
 
         setContentView(root);
+        selectTransport(Prefs.transport(this));
         showPanel();
         if (Relay.isValid(Prefs.code(this))) startRemoteService();
     }
@@ -145,17 +167,58 @@ public final class MainActivity extends Activity {
         return super.onKeyDown(keyCode, event);
     }
 
+    private Button modeButton(String label) {
+        Button b = Ui.button(this, label, Ui.SURFACE_2, Ui.TEXT, null);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        int m = Ui.dp(this, 4);
+        lp.setMargins(0, Ui.dp(this, 10), m, 0);
+        b.setLayoutParams(lp);
+        b.setTextSize(14);
+        return b;
+    }
+
+    private void selectTransport(String transport) {
+        selectedTransport = "lan".equals(transport) ? "lan" : "relay";
+        boolean lan = "lan".equals(selectedTransport);
+        styleMode(relayBtn, !lan);
+        styleMode(lanBtn, lan);
+        lanField.setVisibility(lan ? View.VISIBLE : View.GONE);
+    }
+
+    private void styleMode(Button b, boolean selected) {
+        b.setBackground(Ui.pressable(this, selected ? Ui.YELLOW : Ui.SURFACE_2, 16));
+        b.setTextColor(selected ? Ui.BG : Ui.TEXT);
+    }
+
     private void connect() {
         String code = Relay.normalize(codeField.getText().toString());
         if (!Relay.isValid(code)) {
             pairError.setText("Код из 8 символов, например ABCD-EFGH");
             return;
         }
+        if ("lan".equals(selectedTransport)) {
+            String addr = normalizeAddress(lanField.getText().toString());
+            if (addr == null) {
+                pairError.setText("Укажите адрес доски, например 192.168.43.20:8765");
+                return;
+            }
+            Prefs.setLanAddress(this, addr);
+        }
         pairError.setText("");
+        Prefs.setTransport(this, selectedTransport);
         Prefs.setCode(this, code);
         codeField.setText("");
         startRemoteService();
         showPanel();
+    }
+
+    /** Приводит адрес к виду "хост:порт". Порт по умолчанию 8765. */
+    static String normalizeAddress(String raw) {
+        String s = raw.trim();
+        if (s.isEmpty()) return null;
+        if (s.indexOf(':') < 0) s = s + ":" + Prefs.DEFAULT_LAN_PORT;
+        if (!s.matches("[A-Za-z0-9.\\-]+:[0-9]{2,5}")) return null;
+        return s;
     }
 
     private void showPanel() {
@@ -176,19 +239,20 @@ public final class MainActivity extends Activity {
             counterView.setText("Слайд " + (RemoteService.index + 1));
         }
 
+        String via = "lan".equals(RemoteService.transport) ? " · по сети" : " · через интернет";
         String conn;
         int color;
         if (!RemoteService.running) {
             conn = "Связь остановлена";
             color = Ui.MUTED;
         } else if (!RemoteService.relayOk) {
-            conn = "Нет связи с сервисом";
-            color = Ui.RED;
+            conn = RemoteService.statusText.isEmpty() ? "Подключаемся…" : RemoteService.statusText;
+            color = RemoteService.statusText.isEmpty() ? Ui.AMBER : Ui.RED;
         } else if (!hasState) {
             conn = "Ждём ответ доски…";
             color = Ui.AMBER;
         } else if (System.currentTimeMillis() - RemoteService.stateAt < 45000) {
-            conn = "● Доска на связи";
+            conn = "● Доска на связи" + via;
             color = Ui.GREEN;
         } else {
             conn = "Доска не отвечает";
