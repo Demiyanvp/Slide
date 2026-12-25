@@ -26,6 +26,8 @@ public final class BoardService extends Service implements Relay.Listener {
     static volatile boolean localOk;
     static volatile long remoteSeenAt;
     static volatile String lastEvent = "";
+    /** Работающая служба: нужна, чтобы сообщить пульту об изменении из режима презентации. */
+    private static volatile BoardService instance;
 
     private static final String CHANNEL = "board";
     private Relay.Subscription sub;
@@ -42,6 +44,13 @@ public final class BoardService extends Service implements Relay.Listener {
     public void onCreate() {
         super.onCreate();
         io = Executors.newSingleThreadExecutor();
+        instance = this;
+    }
+
+    /** Вызывается из режима презентации, когда страница переключена касанием у доски. */
+    static void notifyLocalChange() {
+        BoardService s = instance;
+        if (s != null) s.publishState();
     }
 
     @Override
@@ -117,12 +126,19 @@ public final class BoardService extends Service implements Relay.Listener {
     }
 
     private void step(boolean next) {
-        boolean ok = SlideAccessibilityService.flip(next, Prefs.mode(this));
-        if (ok) {
-            Prefs.setIndex(this, Prefs.index(this) + (next ? 1 : -1));
-            lastEvent = next ? "Последнее действие: вперёд" : "Последнее действие: назад";
+        PresentActivity show = PresentActivity.active;
+        if (show != null) {
+            // Открыт режим презентации: листаем его страницы, специальные возможности не нужны.
+            int idx = show.stepFromRemote(next);
+            lastEvent = "Презентация: слайд " + (idx + 1);
         } else {
-            lastEvent = "Не удалось перелистнуть: включите службу «Слайд» в настройках";
+            boolean ok = SlideAccessibilityService.flip(next, Prefs.mode(this));
+            if (ok) {
+                Prefs.setIndex(this, Prefs.index(this) + (next ? 1 : -1));
+                lastEvent = next ? "Последнее действие: вперёд" : "Последнее действие: назад";
+            } else {
+                lastEvent = "Не удалось перелистнуть: включите службу «Слайд» в настройках";
+            }
         }
         publishState();
     }
@@ -168,6 +184,7 @@ public final class BoardService extends Service implements Relay.Listener {
 
     @Override
     public void onDestroy() {
+        if (instance == this) instance = null;
         running = false;
         relayOk = false;
         localOk = false;

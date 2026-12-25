@@ -9,6 +9,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.net.Uri;
 import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
@@ -20,6 +21,8 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
+
+import java.util.ArrayList;
 
 public final class MainActivity extends Activity {
     private TextView codeView;
@@ -89,6 +92,13 @@ public final class MainActivity extends Activity {
             refresh();
         }));
         root.addView(codeCard);
+
+        // ---- Режим презентации ----
+        LinearLayout presentCard = Ui.card(this);
+        presentCard.addView(Ui.text(this, "Режим презентации", 15, Ui.MUTED, false));
+        presentCard.addView(Ui.text(this, "PDF или картинки открываются на весь экран. Листать можно с пульта или касанием: левый край назад, правый вперёд. Специальные возможности не нужны.", 13, Ui.MUTED, false));
+        presentCard.addView(Ui.primary(this, "Выбрать файл и показать", v -> pickPresentation()));
+        root.addView(presentCard);
 
         // ---- Служба управления ----
         LinearLayout accCard = Ui.card(this);
@@ -219,6 +229,54 @@ public final class MainActivity extends Activity {
         } catch (Exception e) {
             view.setImageBitmap(null);
         }
+    }
+
+    private static final int REQ_PICK = 3;
+
+    private void pickPresentation() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("*/*");
+        i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/pdf", "image/*"});
+        i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        startActivityForResult(i, REQ_PICK);
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQ_PICK || resultCode != RESULT_OK || data == null) return;
+        ArrayList<Uri> picked = new ArrayList<>();
+        if (data.getClipData() != null) {
+            for (int k = 0; k < data.getClipData().getItemCount(); k++) {
+                picked.add(data.getClipData().getItemAt(k).getUri());
+            }
+        } else if (data.getData() != null) {
+            picked.add(data.getData());
+        }
+        if (picked.isEmpty()) return;
+
+        boolean pdf = "application/pdf".equals(getContentResolver().getType(picked.get(0)));
+        if (pdf) {
+            // Из PDF показываем один файл, картинки в этом случае не нужны.
+            picked = new ArrayList<>(picked.subList(0, 1));
+        } else {
+            ArrayList<Uri> images = new ArrayList<>();
+            for (Uri u : picked) {
+                String t = getContentResolver().getType(u);
+                if (t != null && t.startsWith("image/")) images.add(u);
+            }
+            picked = images;
+        }
+        if (picked.isEmpty()) {
+            Toast.makeText(this, "Выберите PDF или картинки", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        Intent show = new Intent(this, PresentActivity.class);
+        show.putExtra(PresentActivity.EXTRA_PDF, pdf);
+        show.putParcelableArrayListExtra(PresentActivity.EXTRA_URIS, picked);
+        startActivity(show);
     }
 
     private void refresh() {
