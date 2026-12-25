@@ -1,7 +1,7 @@
 name: Release Slide
 
 # Собирает APK (доска и пульт) и публикует в релизе отдельными файлами:
-# SlideBoard.apk, SlideRemote.apk и index.html. Архивы не создаются.
+# SlideBoard.apk и SlideRemote.apk. Архивы не создаются.
 on:
   push:
     tags:
@@ -43,15 +43,6 @@ jobs:
         env:
           INPUT_TAG: ${{ inputs.tag }}
 
-      - name: Check that index.html is self-contained
-        shell: bash
-        run: |
-          test -f index.html
-          if grep -E '(src|href)="https?://' index.html | grep -v 'github.com/Demiyanvp/Slide/releases'; then
-            echo "index.html загружает внешние ресурсы" >&2
-            exit 1
-          fi
-
       - name: Build APKs
         shell: bash
         env:
@@ -81,10 +72,7 @@ jobs:
               --notes "Слайд ${TAG}.
 
           Файлы для установки:
-          - SlideBoard.apk: приложение для доски (Android). Установите, введите код, включите службу «Слайд» в специальных возможностях и откройте презентацию.
-          - SlideRemote.apk: пульт (телефон Android). Введите код с доски.
-          - index.html: веб-версия доски и пульта, открывается в браузере без установки.
-
-          Ссылка на index.html: https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/index.html"
+          - SlideBoard.apk: приложение для доски (Android). Откройте режим презентации и выберите PDF или картинки: они показываются на весь экран, листать можно с пульта или касанием. Специальные возможности нужны только для листания в другой программе. Если Android 13 не даёт их включить, откройте Настройки → Приложения → Слайд Доска → меню (три точки) → Разрешить ограниченные настройки.
+          - SlideRemote.apk: пульт (телефон Android). Отсканируйте QR-код с доски или введите код. Связь через интернет или по локальной сети."
           fi
-          gh release upload "$TAG" index.html android/out/SlideBoard.apk android/out/SlideRemote.apk --clobber
+          gh release upload "$TAG" android/out/SlideBoard.apk android/out/SlideRemote.apk --clobber
