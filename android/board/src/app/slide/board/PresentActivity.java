@@ -13,33 +13,53 @@ import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Показ презентации на весь экран: PDF или картинки.
+ * Показ презентации на весь экран: PDF, картинки или PowerPoint (.pptx).
  * Листается с пульта (через BoardService) или касанием: левый край назад, правый вперёд.
  * Номер страницы хранится в Prefs.index, поэтому пульт и доска всегда показывают одно и то же.
+ * PPTX показывает встроенная библиотека pptx-preview в WebView (файлы в assets/pptx).
  */
 public final class PresentActivity extends Activity {
     static final String EXTRA_URIS = "uris";
-    static final String EXTRA_PDF = "pdf";
+    static final String EXTRA_KIND = "kind";
+    static final String KIND_PDF = "pdf";
+    static final String KIND_IMAGES = "images";
+    static final String KIND_PPTX = "pptx";
+
+    /** Адрес, по которому страница просмотра запрашивает файл PPTX. Android отдаёт файл сам, из сети ничего не берётся. */
+    private static final String DOC_HOST = "slide.local";
+    private static final String DOC_URL = "https://" + DOC_HOST + "/doc.pptx";
 
     /** Открытый сейчас показ. Служба использует его, чтобы листать страницы с пульта. */
     static volatile PresentActivity active;
 
     private ImageView page;
+    private WebView pptxView;
     private TextView counter;
-    private boolean isPdf;
+    private String kind;
     private ArrayList<Uri> uris;
     private int pageCount;
+    private boolean pptxReady;
+    private boolean pptxOpened;
     private int screenW;
     private int screenH;
     private PdfRenderer renderer;
@@ -65,7 +85,8 @@ public final class PresentActivity extends Activity {
         screenW = dm.widthPixels;
         screenH = dm.heightPixels;
 
-        isPdf = getIntent().getBooleanExtra(EXTRA_PDF, false);
+        kind = getIntent().getStringExtra(EXTRA_KIND);
+        if (kind == null) kind = KIND_IMAGES;
         uris = getIntent().getParcelableArrayListExtra(EXTRA_URIS);
         if (uris == null || uris.isEmpty() || !openDocument()) {
             Toast.makeText(this, "Не удалось открыть файл", Toast.LENGTH_LONG).show();
@@ -76,19 +97,21 @@ public final class PresentActivity extends Activity {
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
 
-        page = new ImageView(this);
-        page.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        page.setBackgroundColor(Color.BLACK);
-        page.setOnTouchListener((v, e) -> {
-            if (e.getAction() == MotionEvent.ACTION_UP) {
-                float x = e.getX();
-                if (x < v.getWidth() / 3f) manual(-1);
-                else if (x > v.getWidth() * 2 / 3f) manual(1);
-            }
-            return true;
-        });
-        root.addView(page, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        if (isPptx()) {
+            pptxView = buildPptxView();
+            root.addView(pptxView, new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        } else {
+            page = new ImageView(this);
+            page.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            page.setBackgroundColor(Color.BLACK);
+            page.setOnTouchListener((v, e) -> {
+                edgeTap(v, e);
+                return true;
+            });
+            root.addView(page, new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        }
 
         counter = new TextView(this);
         counter.setTextColor(Color.WHITE);
@@ -106,14 +129,27 @@ public final class PresentActivity extends Activity {
         renderPool = Executors.newSingleThreadExecutor();
         active = this;
         Prefs.setIndex(this, 0);
-        showPage(0);
+        if (isPptx()) {
+            counter.setText("Открываю…");
+            pptxView.loadUrl("file:///android_asset/pptx/index.html");
+        } else {
+            showPage(0);
+        }
         BoardService.notifyLocalChange();
+    }
+
+    private boolean isPptx() {
+        return KIND_PPTX.equals(kind);
     }
 
     /** Открывает файл и узнаёт число страниц. Возвращает false, если открыть не удалось. */
     private boolean openDocument() {
+        if (isPptx()) {
+            // Число слайдов станет известно после открытия в просмотре (см. onPptxReady).
+            return true;
+        }
         try {
-            if (isPdf) {
+            if (KIND_PDF.equals(kind)) {
                 pdfFd = getContentResolver().openFileDescriptor(uris.get(0), "r");
                 if (pdfFd == null) return false;
                 renderer = new PdfRenderer(pdfFd);
@@ -127,8 +163,17 @@ public final class PresentActivity extends Activity {
         return pageCount > 0;
     }
 
+    /** Листание касанием у доски: левая треть назад, правая треть вперёд. */
+    private void edgeTap(View v, MotionEvent e) {
+        if (e.getAction() != MotionEvent.ACTION_UP) return;
+        float x = e.getX();
+        if (x < v.getWidth() / 3f) manual(-1);
+        else if (x > v.getWidth() * 2 / 3f) manual(1);
+    }
+
     /** Листание касанием у доски. */
     private void manual(int delta) {
+        if (isPptx() && !pptxReady) return;
         int idx = clamp(Prefs.index(this) + delta);
         Prefs.setIndex(this, idx);
         showPage(idx);
@@ -137,6 +182,7 @@ public final class PresentActivity extends Activity {
 
     /** Листание с пульта. Вызывается из службы, не из интерфейса. Возвращает новый номер страницы. */
     int stepFromRemote(boolean next) {
+        if (isPptx() && !pptxReady) return Prefs.index(this);
         int idx = clamp(Prefs.index(this) + (next ? 1 : -1));
         Prefs.setIndex(this, idx);
         runOnUiThread(() -> showPage(idx));
@@ -149,6 +195,10 @@ public final class PresentActivity extends Activity {
 
     /** Показывает страницу. Отрисовка идёт в фоне; показывается только последний запрошенный номер. */
     private void showPage(int index) {
+        if (isPptx()) {
+            showPptxPage(index);
+            return;
+        }
         counter.setText((index + 1) + " / " + pageCount);
         final int seq = ++showSeq;
         renderPool.execute(() -> {
@@ -171,9 +221,16 @@ public final class PresentActivity extends Activity {
         });
     }
 
+    /** Слайд PPTX: просмотр сам рисует один слайд, здесь только переключаем номер. Вызывается в UI-потоке. */
+    private void showPptxPage(int index) {
+        if (!pptxReady || pptxView == null) return;
+        counter.setText((index + 1) + " / " + pageCount);
+        pptxView.evaluateJavascript("slideGo(" + index + ")", null);
+    }
+
     /** Рисует страницу на фоне; вызывается только из renderPool. */
     private Bitmap render(int index) throws Exception {
-        if (isPdf) {
+        if (KIND_PDF.equals(kind)) {
             PdfRenderer.Page p = renderer.openPage(index);
             try {
                 float scale = Math.min(screenW / (float) p.getWidth(), screenH / (float) p.getHeight());
@@ -204,6 +261,90 @@ public final class PresentActivity extends Activity {
         }
     }
 
+    /** Веб-просмотр для PPTX. Файл отдаётся по адресу DOC_URL из выбранного пользователем документа. */
+    private WebView buildPptxView() {
+        WebView w = new WebView(this);
+        w.setBackgroundColor(Color.BLACK);
+        w.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        WebSettings s = w.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setAllowFileAccess(true);
+        s.setAllowContentAccess(true);
+        s.setUseWideViewPort(true);
+        s.setLoadWithOverviewMode(true);
+        s.setSupportZoom(false);
+        s.setBuiltInZoomControls(false);
+        w.addJavascriptInterface(new PptxBridge(this), "SlideBridge");
+        w.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                if (pptxOpened) return;
+                pptxOpened = true;
+                view.evaluateJavascript(
+                        "typeof slideOpen === 'function' ? slideOpen('" + DOC_URL + "') : "
+                                + "SlideBridge.error('не загрузился модуль просмотра')",
+                        null);
+            }
+
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                Uri u = request.getUrl();
+                if (u == null || !DOC_HOST.equals(u.getHost())) return null;
+                Map<String, String> headers = new HashMap<>();
+                headers.put("Access-Control-Allow-Origin", "*");
+                try {
+                    InputStream in = getContentResolver().openInputStream(uris.get(0));
+                    if (in != null) {
+                        return new WebResourceResponse("application/octet-stream", null, 200, "OK", headers, in);
+                    }
+                } catch (Exception ignored) {
+                    // Файл не открылся: ответим ошибкой ниже.
+                }
+                return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found", headers,
+                        new ByteArrayInputStream(new byte[0]));
+            }
+        });
+        w.setOnTouchListener((v, e) -> {
+            edgeTap(v, e);
+            return true;
+        });
+        return w;
+    }
+
+    /** Мост для страницы просмотра: сообщает число слайдов или ошибку. Вызывается из фонового потока WebView. */
+    public static final class PptxBridge {
+        private final PresentActivity host;
+
+        PptxBridge(PresentActivity host) {
+            this.host = host;
+        }
+
+        @JavascriptInterface
+        public void ready(final int count) {
+            host.runOnUiThread(() -> host.onPptxReady(count));
+        }
+
+        @JavascriptInterface
+        public void error(final String message) {
+            host.runOnUiThread(() -> host.onPptxError(message));
+        }
+    }
+
+    /** Презентация открыта: число слайдов известно, показываем сохранённый номер. Вызывается в UI-потоке. */
+    void onPptxReady(int count) {
+        if (isFinishing() || pptxReady) return;
+        pageCount = count;
+        pptxReady = true;
+        showPage(clamp(Prefs.index(this)));
+    }
+
+    /** Ошибка открытия. Если презентация уже показана, ошибку игнорируем (мелкие предупреждения библиотеки). */
+    void onPptxError(String message) {
+        if (isFinishing() || pptxReady) return;
+        Toast.makeText(this, "Не удалось открыть презентацию: " + message, Toast.LENGTH_LONG).show();
+        finish();
+    }
+
     @Override
     protected void onDestroy() {
         if (active == this) active = null;
@@ -225,6 +366,11 @@ public final class PresentActivity extends Activity {
         if (shown != null) {
             shown.recycle();
             shown = null;
+        }
+        if (pptxView != null) {
+            pptxView.stopLoading();
+            pptxView.destroy();
+            pptxView = null;
         }
         super.onDestroy();
     }

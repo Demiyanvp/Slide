@@ -1,3 +1,4 @@
 node_modules/
 *.log
 android/out/
+android/board/assets/pptx/pptx.js

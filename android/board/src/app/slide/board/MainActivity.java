@@ -1,6 +1,7 @@
 package app.slide.board;
 
 import android.Manifest;
+import android.database.Cursor;
 import android.graphics.Color;
 import android.app.Activity;
 import android.content.Intent;
@@ -10,6 +11,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.net.Uri;
+import android.provider.OpenableColumns;
 import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
@@ -23,6 +25,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import java.util.ArrayList;
+import java.util.Locale;
 
 public final class MainActivity extends Activity {
     private TextView codeView;
@@ -96,7 +99,7 @@ public final class MainActivity extends Activity {
         // ---- Режим презентации ----
         LinearLayout presentCard = Ui.card(this);
         presentCard.addView(Ui.text(this, "Режим презентации", 15, Ui.MUTED, false));
-        presentCard.addView(Ui.text(this, "PDF или картинки открываются на весь экран. Листать можно с пульта или касанием: левый край назад, правый вперёд. Специальные возможности не нужны.", 13, Ui.MUTED, false));
+        presentCard.addView(Ui.text(this, "PDF, PowerPoint (.pptx) или картинки открываются на весь экран. Листать можно с пульта или касанием: левый край назад, правый вперёд. Специальные возможности не нужны.", 13, Ui.MUTED, false));
         presentCard.addView(Ui.primary(this, "Выбрать файл и показать", v -> pickPresentation()));
         root.addView(presentCard);
 
@@ -232,12 +235,13 @@ public final class MainActivity extends Activity {
     }
 
     private static final int REQ_PICK = 3;
+    private static final String MIME_PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
 
     private void pickPresentation() {
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         i.addCategory(Intent.CATEGORY_OPENABLE);
         i.setType("*/*");
-        i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/pdf", "image/*"});
+        i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/pdf", MIME_PPTX, "image/*"});
         i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
         startActivityForResult(i, REQ_PICK);
     }
@@ -256,27 +260,59 @@ public final class MainActivity extends Activity {
         }
         if (picked.isEmpty()) return;
 
-        boolean pdf = "application/pdf".equals(getContentResolver().getType(picked.get(0)));
-        if (pdf) {
-            // Из PDF показываем один файл, картинки в этом случае не нужны.
-            picked = new ArrayList<>(picked.subList(0, 1));
-        } else {
+        String kind = kindOf(picked.get(0));
+        if (kind == null) {
+            Toast.makeText(this, "Выберите PDF, PowerPoint (.pptx) или картинки", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (PresentActivity.KIND_IMAGES.equals(kind)) {
             ArrayList<Uri> images = new ArrayList<>();
             for (Uri u : picked) {
-                String t = getContentResolver().getType(u);
-                if (t != null && t.startsWith("image/")) images.add(u);
+                if (PresentActivity.KIND_IMAGES.equals(kindOf(u))) images.add(u);
             }
             picked = images;
+        } else {
+            // Из PDF и PowerPoint показываем один файл, остальные выбранные файлы не нужны.
+            picked = new ArrayList<>(picked.subList(0, 1));
         }
         if (picked.isEmpty()) {
-            Toast.makeText(this, "Выберите PDF или картинки", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "Выберите PDF, PowerPoint (.pptx) или картинки", Toast.LENGTH_SHORT).show();
             return;
         }
 
         Intent show = new Intent(this, PresentActivity.class);
-        show.putExtra(PresentActivity.EXTRA_PDF, pdf);
+        show.putExtra(PresentActivity.EXTRA_KIND, kind);
         show.putParcelableArrayListExtra(PresentActivity.EXTRA_URIS, picked);
+        show.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         startActivity(show);
+    }
+
+    /** Тип выбранного файла: pdf, pptx, images или null. По MIME, а если он неизвестен, по имени файла. */
+    private String kindOf(Uri u) {
+        String type = getContentResolver().getType(u);
+        if ("application/pdf".equals(type)) return PresentActivity.KIND_PDF;
+        if (MIME_PPTX.equals(type)) return PresentActivity.KIND_PPTX;
+        if (type != null && type.startsWith("image/")) return PresentActivity.KIND_IMAGES;
+        String name = nameOf(u).toLowerCase(Locale.ROOT);
+        if (name.endsWith(".pdf")) return PresentActivity.KIND_PDF;
+        if (name.endsWith(".pptx")) return PresentActivity.KIND_PPTX;
+        if (name.endsWith(".jpg") || name.endsWith(".jpeg") || name.endsWith(".png") || name.endsWith(".webp")) {
+            return PresentActivity.KIND_IMAGES;
+        }
+        return null;
+    }
+
+    /** Имя файла из провайдера документов; если его нет, последняя часть адреса. */
+    private String nameOf(Uri u) {
+        String name = null;
+        try (Cursor c = getContentResolver().query(u, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (c != null && c.moveToFirst()) name = c.getString(0);
+        } catch (Exception ignored) {
+            // Имени нет: используем адрес ниже.
+        }
+        if (name != null) return name;
+        String last = u.getLastPathSegment();
+        return last != null ? last : "";
     }
 
     private void refresh() {

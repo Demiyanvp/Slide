@@ -64,9 +64,17 @@ build_app() {
 
   echo "== $apk: ресурсы"
   "$AAPT2" compile --dir "$src/res" -o "$work/compiled/res.zip"
+  # Папка assets (например, просмотр PPTX) есть не у каждого приложения.
+  local assets_args=()
+  if [ -d "$src/assets" ]; then
+    assets_args=(-A "$src/assets")
+    if [ "$apk" = "SlideBoard.apk" ] && [ ! -f "$src/assets/pptx/pptx.js" ]; then
+      echo "ВНИМАНИЕ: нет assets/pptx/pptx.js (сборка через npm в android/pptx). Режим PowerPoint работать не будет." >&2
+    fi
+  fi
   "$AAPT2" link -o "$work/base.apk" -I "$ANDROID_JAR" \
     --manifest "$src/AndroidManifest.xml" \
-    -R "$work/compiled/res.zip" --auto-add-overlay \
+    -R "$work/compiled/res.zip" "${assets_args[@]}" --auto-add-overlay \
     --min-sdk-version "$MIN_SDK" --target-sdk-version "$TARGET_SDK" \
     --version-code "$VERSION_CODE" --version-name "$VERSION_NAME"
 

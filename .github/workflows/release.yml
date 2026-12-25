@@ -31,6 +31,20 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Build PowerPoint viewer
+        shell: bash
+        run: |
+          # Библиотека pptx-preview ставится из npm при каждой сборке; в репозиторий её код не кладётся.
+          cd android/pptx
+          npm ci
+          npm run build
+          ls -la ../board/assets/pptx/
+
       - name: Work out release tag
         id: tag
         shell: bash
@@ -72,7 +86,7 @@ jobs:
               --notes "Слайд ${TAG}.
 
           Файлы для установки:
-          - SlideBoard.apk: приложение для доски (Android). Откройте режим презентации и выберите PDF или картинки: они показываются на весь экран, листать можно с пульта или касанием. Специальные возможности нужны только для листания в другой программе. Если Android 13 не даёт их включить, откройте Настройки → Приложения → Слайд Доска → меню (три точки) → Разрешить ограниченные настройки.
+          - SlideBoard.apk: приложение для доски (Android). Откройте режим презентации и выберите PDF, PowerPoint (.pptx) или картинки: они показываются на весь экран, листать можно с пульта или касанием. Анимации в PowerPoint не воспроизводятся; текст, картинки и таблицы показываются. Специальные возможности нужны только для листания в другой программе. Если Android 13 не даёт их включить, откройте Настройки → Приложения → Слайд Доска → меню (три точки) → Разрешить ограниченные настройки.
           - SlideRemote.apk: пульт (телефон Android). Отсканируйте QR-код с доски или введите код. Связь через интернет или по локальной сети."
           fi
           gh release upload "$TAG" android/out/SlideBoard.apk android/out/SlideRemote.apk --clobber
