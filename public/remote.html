@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#0f172a">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>Слайд — пульт</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body class="remote">
+  <header class="remote-top">
+    <div>
+      <div id="counter" class="counter">— / —</div>
+      <div id="conn" class="muted">Подключение…</div>
+    </div>
+    <button id="keep" type="button" class="keep">Экран: не гаснет</button>
+  </header>
+
+  <main class="pad">
+    <button id="prev" type="button" class="arrow" aria-label="Назад">&#8592;</button>
+    <button id="next" type="button" class="arrow" aria-label="Вперёд">&#8594;</button>
+  </main>
+
+  <p id="notice" class="notice" hidden></p>
+
+  <!-- Невидимое зацикленное видео: не даёт телефону погасить экран, даже без https -->
+  <video id="keepalive" src="/static/keepalive.webm" loop muted playsinline preload="auto"></video>
+
+  <script src="/static/remote.js"></script>
+</body>
+</html>

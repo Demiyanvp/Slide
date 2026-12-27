@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Слайд</title>
+<style>
+  html, body { margin: 0; width: 100%; height: 100%; background: #000; overflow: hidden; }
+  #stage { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: hidden; }
+  /* Кнопки и номер страницы библиотеки не нужны: листание идёт с пульта или касанием. */
+  .pptx-preview-wrapper-next, .pptx-preview-wrapper-pre, .pptx-preview-wrapper-pagination { display: none !important; }
+  .pptx-preview-wrapper { overflow: hidden !important; }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<script src="pptx.js"></script>
+</body>
+</html>

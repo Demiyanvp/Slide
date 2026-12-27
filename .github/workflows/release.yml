@@ -1,0 +1,92 @@
+name: Release Slide
+
+# Собирает APK (доска и пульт) и публикует в релизе отдельными файлами:
+# SlideBoard.apk и SlideRemote.apk. Архивы не создаются.
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Тег релиза, например v1.2.0"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Build PowerPoint viewer
+        shell: bash
+        run: |
+          # Библиотека pptx-preview ставится из npm при каждой сборке; в репозиторий её код не кладётся.
+          cd android/pptx
+          npm ci
+          npm run build
+          ls -la ../board/assets/pptx/
+
+      - name: Work out release tag
+        id: tag
+        shell: bash
+        run: |
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=${INPUT_TAG}" >> "$GITHUB_OUTPUT"
+          fi
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+
+      - name: Build APKs
+        shell: bash
+        env:
+          VERSION_NAME: ${{ steps.tag.outputs.tag }}
+          SLIDE_KEYSTORE_B64: ${{ secrets.SLIDE_KEYSTORE_B64 }}
+          SLIDE_KEYSTORE_PASS: ${{ secrets.SLIDE_KEYSTORE_PASS }}
+        run: |
+          set +e
+          bash android/build.sh > build-output.txt 2>&1
+          rc=$?
+          if [ "$rc" -ne 0 ]; then
+            # Вывод сборки в аннотациях, чтобы причину было видно без скачивания логов.
+            msg="$(tail -n 60 build-output.txt | sed -e 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+            echo "::error::${msg}"
+            exit "$rc"
+          fi
+          cat build-output.txt
+
+      - name: Publish release assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --verify-tag --latest --title "Слайд $TAG" \
+              --notes "Слайд ${TAG}.
+
+          Файлы для установки:
+          - SlideBoard.apk: приложение для доски (Android). Откройте режим презентации и выберите PDF, PowerPoint (.pptx) или картинки: они показываются на весь экран, листать можно с пульта или касанием. Анимации в PowerPoint не воспроизводятся; текст, картинки и таблицы показываются. Специальные возможности нужны только для листания в другой программе. Если Android 13 не даёт их включить, откройте Настройки → Приложения → Слайд Доска → меню (три точки) → Разрешить ограниченные настройки.
+          - SlideRemote.apk: пульт (телефон Android). Отсканируйте QR-код с доски или введите код. Связь через интернет или по локальной сети."
+          fi
+          gh release upload "$TAG" android/out/SlideBoard.apk android/out/SlideRemote.apk --clobber
