@@ -2,3 +2,7 @@ node_modules/
 *.log
 android/out/
 android/board/assets/pptx/pptx.js
+__pycache__/
+windows/build/
+windows/dist/
+windows/*.spec

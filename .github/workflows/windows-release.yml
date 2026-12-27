@@ -1,0 +1,82 @@
+name: Release Windows board
+
+# Собирает SlideBoardWin.exe (Слайд Доска для Windows) и публикует его в релизе.
+# Тег для релиза: win-v1.0.0 (отдельно от APK-релизов v*).
+on:
+  push:
+    tags:
+      - "win-v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Тег релиза, например win-v1.0.0"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      - name: Work out release tag
+        id: tag
+        shell: bash
+        run: |
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=${INPUT_TAG}" >> "$GITHUB_OUTPUT"
+          fi
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        shell: bash
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r windows/requirements.txt
+
+      - name: Run tests
+        shell: bash
+        run: python -m unittest discover -s windows -p "test_*.py" -v
+
+      - name: Build SlideBoardWin.exe
+        shell: bash
+        run: |
+          python -m PyInstaller --onefile --noconsole --clean --name SlideBoardWin \
+            --distpath windows/dist --workpath windows/build --specpath windows \
+            windows/slide_board.py
+          ls -la windows/dist
+
+      - name: Publish release asset
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --verify-tag --latest=false --title "Слайд Доска для Windows $TAG" \
+              --notes "Слайд Доска для Windows ${TAG}.
+
+          Файл для установки:
+          - SlideBoardWin.exe: приложение для компьютера, к которому подключён экран. Установка не нужна: запустите файл.
+
+          Как пользоваться:
+          1. Запустите SlideBoardWin.exe. Разрешите доступ в сети, если Windows спросит (частные сети).
+          2. Пульт (Android) отсканирует QR-код в окне программы или вводится код.
+          3. Откройте презентацию в PowerPoint, PDF или Google Slides и кликните в её окно.
+          4. Кнопки пульта «←» и «→» нажимают стрелки на компьютере.
+
+          Программа не показывает презентацию сама и не нужна, когда выключен пульт. Пока окно открыто, команды принимаются."
+          fi
+          gh release upload "$TAG" windows/dist/SlideBoardWin.exe --clobber
