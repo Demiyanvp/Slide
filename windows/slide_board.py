@@ -345,6 +345,8 @@ def make_qr_image(text, size=300):
 
 
 class BoardWindow:
+    """Окно доски: QR для интернета всегда, QR для локальной сети по кнопке (как на Android)."""
+
     def __init__(self, board):
         import tkinter as tk
         from PIL import ImageTk
@@ -352,9 +354,10 @@ class BoardWindow:
         self.tk = tk
         self.ImageTk = ImageTk
         self.board = board
-        self._qr_key = None
-        self._qr_photo = None
+        self._net_key = None
+        self._photos = {}
         self._lan_text = ""
+        self._lan_shown = False
         self._ticks = 0
 
         self.root = tk.Tk()
@@ -363,34 +366,70 @@ class BoardWindow:
         self.root.resizable(False, False)
         self.root.protocol("WM_DELETE_WINDOW", self.close)
 
-        frame = tk.Frame(self.root, bg=BG, padx=24, pady=18)
+        frame = tk.Frame(self.root, bg=BG, padx=24, pady=16)
         frame.pack()
         tk.Label(frame, text="Слайд Доска", font=("Segoe UI", 16, "bold"), fg=TEXT, bg=BG).pack()
-        self.code_label = tk.Label(frame, text=display(board.code), font=("Consolas", 30, "bold"),
+        self.code_label = tk.Label(frame, text=display(board.code), font=("Consolas", 26, "bold"),
                                    fg=YELLOW, bg=BG)
         self.code_label.pack(pady=(2, 0))
-        self.qr_label = tk.Label(frame, bg="white")
-        self.qr_label.pack(pady=10)
         tk.Label(frame, text="Пульт: отсканируйте QR-код или введите код.\n"
                              "Потом кликните в окно презентации: стрелки уходят в активное окно.",
-                 font=("Segoe UI", 10), fg=MUTED, bg=BG, justify="center").pack()
+                 font=("Segoe UI", 10), fg=MUTED, bg=BG, justify="center").pack(pady=(6, 0))
+
+        # Верхний QR: через интернет, только код.
+        tk.Label(frame, text="QR для интернета", font=("Segoe UI", 10, "bold"), fg=TEXT, bg=BG).pack(pady=(10, 2))
+        self.net_qr = tk.Label(frame, bg="white")
+        self.net_qr.pack()
+
+        # Нижний QR: локальная сеть, код и адрес. Показывается кнопкой.
+        self.lan_frame = tk.Frame(frame, bg=BG)
+        tk.Label(self.lan_frame, text="QR для локальной сети", font=("Segoe UI", 10, "bold"),
+                 fg=TEXT, bg=BG).pack(pady=(10, 2))
+        self.lan_qr = tk.Label(self.lan_frame, bg="white")
+        self.lan_qr.pack()
+        self.lan_hint = tk.Label(self.lan_frame, font=("Segoe UI", 10), fg=RED, bg=BG)
+        self.lan_hint.pack()
+
+        self.toggle_btn = tk.Button(frame, text="Показать QR для локальной сети", font=("Segoe UI", 10),
+                                    command=self.toggle_lan)
+        self.toggle_btn.pack(pady=(10, 0))
+
         self.status = tk.Label(frame, font=("Segoe UI", 11), fg=TEXT, bg=BG, justify="left")
         self.status.pack(pady=(10, 0), anchor="w")
-        tk.Button(frame, text="Новый код", font=("Segoe UI", 10), command=self.new_code).pack(pady=(12, 0))
+        tk.Button(frame, text="Новый код", font=("Segoe UI", 10), command=self.new_code).pack(pady=(10, 0))
 
         self.refresh_qr()
         self.refresh()
         self.root.after(500, self.tick)
 
+    def _set_qr(self, label, text):
+        photo = self.ImageTk.PhotoImage(make_qr_image(text, 240))
+        self._photos[label] = photo  # ссылку держим, иначе картинка исчезнет
+        label.configure(image=photo)
+
     def refresh_qr(self):
         addrs = lan_addresses()
         self._lan_text = addrs[0] if addrs else ""
-        text = pairing_text(self.board.code, addrs)
-        if text == self._qr_key:
+        key = (self.board.code, tuple(addrs))
+        if key == self._net_key:
             return
-        self._qr_key = text
-        self._qr_photo = self.ImageTk.PhotoImage(make_qr_image(text, 300))
-        self.qr_label.configure(image=self._qr_photo)
+        self._net_key = key
+        self._set_qr(self.net_qr, pairing_text(self.board.code, []))
+        if addrs:
+            self._set_qr(self.lan_qr, pairing_text(self.board.code, addrs))
+            self.lan_hint.configure(text="")
+        else:
+            self.lan_qr.configure(image="")
+            self.lan_hint.configure(text="Локальной сети нет: подключите Wi-Fi или точку доступа")
+
+    def toggle_lan(self):
+        self._lan_shown = not self._lan_shown
+        if self._lan_shown:
+            self.lan_frame.pack(before=self.toggle_btn)
+            self.toggle_btn.configure(text="Скрыть QR для локальной сети")
+        else:
+            self.lan_frame.pack_forget()
+            self.toggle_btn.configure(text="Показать QR для локальной сети")
 
     def refresh(self):
         b = self.board
@@ -419,7 +458,6 @@ class BoardWindow:
         code = new_code()
         save_code(code)
         self.board.set_code(code)
-        self._qr_key = None
         self.code_label.configure(text=display(code))
         self.refresh_qr()
 
